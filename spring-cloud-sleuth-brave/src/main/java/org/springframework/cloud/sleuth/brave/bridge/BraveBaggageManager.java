@@ -34,6 +34,12 @@ import org.springframework.cloud.sleuth.TraceContext;
  */
 public class BraveBaggageManager implements Closeable, BaggageManager {
 
+	/**
+	 * Baggage names can come from remote input (e.g. the W3C {@code baggage} header), so
+	 * the number of memoized fields has to be capped.
+	 */
+	static final int MAX_CACHE_SIZE = 1000;
+
 	private static final Map<String, BaggageInScope> CACHE = new ConcurrentHashMap<>();
 
 	public Map<String, String> getAllBaggage() {
@@ -56,7 +62,16 @@ public class BraveBaggageManager implements Closeable, BaggageManager {
 
 	@Override
 	public BaggageInScope createBaggage(String name) {
-		return CACHE.computeIfAbsent(name, s -> new BraveBaggageInScope(BaggageField.create(s)));
+		BaggageInScope cached = CACHE.get(name);
+		if (cached != null) {
+			return cached;
+		}
+		BaggageInScope created = new BraveBaggageInScope(BaggageField.create(name));
+		if (CACHE.size() >= MAX_CACHE_SIZE) {
+			return created;
+		}
+		BaggageInScope previous = CACHE.putIfAbsent(name, created);
+		return previous != null ? previous : created;
 	}
 
 	@Override
